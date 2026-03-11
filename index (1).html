@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>WebAR Interactive Showcase — Aniket Bag | GACRKL</title>
+
+    <!-- ===================== EXTERNAL LIBRARIES (CDN) ===================== -->
+    <script src="https://aframe.io/releases/1.4.2/aframe.min.js"></script>
+    <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
+
+    <!-- ===================== INLINE CSS ===================== -->
+    <style>
+        /* ---------- Reset & Base ---------- */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+
+        /* ---------- Loading / Permission Screen ---------- */
+        #loading-screen {
+            position: fixed; inset: 0; z-index: 9999;
+            background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            color: #fff; text-align: center;
+            transition: opacity 0.6s ease;
+        }
+        #loading-screen.hidden { opacity: 0; pointer-events: none; }
+        #loading-screen h1 { font-size: 1.8rem; margin-bottom: 10px; }
+        #loading-screen p { font-size: 1rem; opacity: 0.8; max-width: 320px; line-height: 1.5; }
+        .spinner {
+            width: 50px; height: 50px; margin: 25px 0;
+            border: 5px solid rgba(255,255,255,0.2);
+            border-top-color: #00e5ff; border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        #camera-error {
+            display: none; color: #ff5252;
+            font-weight: bold; margin-top: 15px; font-size: 1.1rem;
+        }
+
+        /* ---------- HUD / Overlay UI ---------- */
+        #hud {
+            position: fixed; bottom: 0; left: 0; right: 0;
+            z-index: 1000; padding: 12px 10px 18px;
+            background: linear-gradient(transparent, rgba(0,0,0,0.85));
+            display: none; /* shown after camera ready */
+        }
+        #hud .info-bar {
+            display: flex; justify-content: space-between;
+            align-items: center; margin-bottom: 10px; padding: 0 6px;
+        }
+        #hud .info-bar span { color: #fff; font-size: 0.82rem; }
+        #marker-status {
+            padding: 3px 10px; border-radius: 20px;
+            font-size: 0.75rem; font-weight: 600;
+            background: #ff5252; color: #fff;
+            transition: background 0.3s;
+        }
+        #marker-status.found { background: #00e676; color: #000; }
+
+        .btn-row {
+            display: flex; justify-content: center;
+            gap: 8px; flex-wrap: wrap;
+        }
+        .btn {
+            padding: 10px 16px; border: none; border-radius: 10px;
+            font-size: 0.82rem; font-weight: 600; cursor: pointer;
+            color: #fff; transition: transform 0.15s, box-shadow 0.15s;
+            min-width: 80px; text-align: center;
+        }
+        .btn:active { transform: scale(0.93); }
+
+        .btn-color    { background: #7c4dff; }
+        .btn-scale-up { background: #00bfa5; }
+        .btn-scale-dn { background: #ff6d00; }
+        .btn-rotate   { background: #2979ff; }
+        .btn-shape    { background: #f50057; }
+        .btn-animate  { background: #00c853; }
+        .btn-reset    { background: #455a64; }
+
+        /* ---------- Toast Notification ---------- */
+        #toast {
+            position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.82); color: #fff; padding: 10px 22px;
+            border-radius: 25px; font-size: 0.85rem; z-index: 2000;
+            opacity: 0; transition: opacity 0.35s; pointer-events: none;
+        }
+        #toast.show { opacity: 1; }
+
+        /* ---------- Credit Watermark ---------- */
+        #credit {
+            position: fixed; top: 10px; left: 10px; z-index: 1000;
+            color: rgba(255,255,255,0.7); font-size: 0.7rem;
+            text-shadow: 0 1px 3px rgba(0,0,0,0.8);
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- ===================== LOADING / PERMISSION SCREEN ===================== -->
+    <div id="loading-screen">
+        <h1>📷 WebAR Interactive Showcase</h1>
+        <p>Requesting camera access...<br/>Please allow camera permissions to start the AR experience.</p>
+        <div class="spinner"></div>
+        <p id="camera-error">⚠ Camera access denied. Please allow camera permissions and reload.</p>
+        <p style="opacity:0.5; font-size:0.75rem; margin-top:10px;">By Aniket Bag — GACRKL (Session 2025–2029)</p>
+    </div>
+
+    <!-- ===================== TOAST NOTIFICATION ===================== -->
+    <div id="toast"></div>
+
+    <!-- ===================== CREDIT WATERMARK ===================== -->
+    <div id="credit">WebAR Showcase — Aniket Bag | GACRKL</div>
+
+    <!-- ===================== A-FRAME AR SCENE ===================== -->
+    <a-scene
+        embedded
+        arjs="trackingMethod: best; sourceType: webcam; debugUIEnabled: false;"
+        renderer="logarithmicDepthBuffer: true; antialias: true;"
+        vr-mode-ui="enabled: false"
+    >
+        <!-- Hiro Marker -->
+        <a-marker id="hiro-marker" preset="hiro" emitevents="true"
+            smooth="true" smoothCount="5" smoothTolerance="0.01" smoothThreshold="2">
+
+            <!-- Interactive 3D Object -->
+            <a-entity id="ar-object"
+                geometry="primitive: box; width: 1; height: 1; depth: 1;"
+                material="color: #7c4dff; metalness: 0.3; roughness: 0.6;"
+                position="0 0.5 0"
+                scale="1 1 1"
+                rotation="0 0 0">
+                <!-- Built-in animation (toggle-able) -->
+                <a-animation id="anim-rotation"
+                    attribute="rotation"
+                    to="0 360 0"
+                    dur="4000"
+                    easing="linear"
+                    repeat="indefinite"
+                    begin="startSpin"
+                    end="stopSpin">
+                </a-animation>
+            </a-entity>
+
+        </a-marker>
+
+        <!-- Camera Entity -->
+        <a-entity camera></a-entity>
+    </a-scene>
+
+    <!-- ===================== HUD OVERLAY ===================== -->
+    <div id="hud">
+        <div class="info-bar">
+            <span>🎯 Point camera at <b>HIRO</b> marker</span>
+            <span id="marker-status">● LOST</span>
+        </div>
+        <div class="btn-row">
+            <button class="btn btn-color"    onclick="changeColor()">🎨 Color</button>
+            <button class="btn btn-scale-up" onclick="scaleUp()">🔼 Bigger</button>
+            <button class="btn btn-scale-dn" onclick="scaleDown()">🔽 Smaller</button>
+            <button class="btn btn-rotate"   onclick="rotateTap()">🔄 Rotate</button>
+            <button class="btn btn-shape"    onclick="changeShape()">🔷 Shape</button>
+            <button class="btn btn-animate"  onclick="toggleSpin()">💫 Spin</button>
+            <button class="btn btn-reset"    onclick="resetObject()">↺ Reset</button>
+        </div>
+    </div>
+
+    <!-- ===================== INLINE JAVASCRIPT ===================== -->
+    <script>
+        /* ========== REFERENCES ========== */
+        const arObject       = document.getElementById('ar-object');
+        const marker         = document.getElementById('hiro-marker');
+        const loadingScreen  = document.getElementById('loading-screen');
+        const cameraError    = document.getElementById('camera-error');
+        const hud            = document.getElementById('hud');
+        const credit         = document.getElementById('credit');
+        const markerStatus   = document.getElementById('marker-status');
+        const toastEl        = document.getElementById('toast');
+
+        /* ========== STATE ========== */
+        const COLORS   = ['#7c4dff','#00e5ff','#ff1744','#76ff03','#ffd600','#ff6d00','#e040fb','#ffffff'];
+        const SHAPES   = ['box','sphere','cylinder','cone','torus','dodecahedron','octahedron','tetrahedron'];
+        let colorIdx   = 0;
+        let shapeIdx   = 0;
+        let isSpinning = false;
+        let currentScale = 1;
+        const MIN_SCALE = 0.3;
+        const MAX_SCALE = 3.0;
+        const SCALE_STEP = 0.25;
+
+        /* ========== CAMERA PERMISSION & INIT ========== */
+        (async function initCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                // Camera granted — stop our test stream (AR.js will request its own)
+                stream.getTracks().forEach(track => track.stop());
+                console.log('[WebAR] Camera permission granted.');
+                // Small delay for AR.js to fully initialise
+                setTimeout(() => {
+                    loadingScreen.classList.add('hidden');
+                    hud.style.display = 'block';
+                    credit.style.display = 'block';
+                }, 1800);
+            } catch (err) {
+                console.error('[WebAR] Camera error:', err);
+                cameraError.style.display = 'block';
+                document.querySelector('.spinner').style.display = 'none';
+            }
+        })();
+
+        /* ========== MARKER EVENTS ========== */
+        marker.addEventListener('markerFound', () => {
+            markerStatus.textContent = '● TRACKING';
+            markerStatus.classList.add('found');
+            showToast('Marker detected! 🎯');
+        });
+
+        marker.addEventListener('markerLost', () => {
+            markerStatus.textContent = '● LOST';
+            markerStatus.classList.remove('found');
+        });
+
+        /* ========== TOAST HELPER ========== */
+        let toastTimer;
+        function showToast(msg) {
+            toastEl.textContent = msg;
+            toastEl.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+        }
+
+        /* ========== BUTTON ACTIONS ========== */
+
+        /** Cycle through preset colors */
+        function changeColor() {
+            colorIdx = (colorIdx + 1) % COLORS.length;
+            arObject.setAttribute('material', 'color', COLORS[colorIdx]);
+            showToast('Color → ' + COLORS[colorIdx]);
+        }
+
+        /** Increase object scale */
+        function scaleUp() {
+            if (currentScale >= MAX_SCALE) { showToast('Max size reached!'); return; }
+            currentScale = Math.min(currentScale + SCALE_STEP, MAX_SCALE);
+            arObject.setAttribute('scale', `${currentScale} ${currentScale} ${currentScale}`);
+            showToast('Scale → ' + currentScale.toFixed(2));
+        }
+
+        /** Decrease object scale */
+        function scaleDown() {
+            if (currentScale <= MIN_SCALE) { showToast('Min size reached!'); return; }
+            currentScale = Math.max(currentScale - SCALE_STEP, MIN_SCALE);
+            arObject.setAttribute('scale', `${currentScale} ${currentScale} ${currentScale}`);
+            showToast('Scale → ' + currentScale.toFixed(2));
+        }
+
+        /** Rotate 45° on Y-axis (manual tap) */
+        function rotateTap() {
+            const rot = arObject.getAttribute('rotation');
+            arObject.setAttribute('rotation', {
+                x: rot.x,
+                y: rot.y + 45,
+                z: rot.z
+            });
+            showToast('Rotated +45°');
+        }
+
+        /** Cycle through different 3D primitives */
+        function changeShape() {
+            shapeIdx = (shapeIdx + 1) % SHAPES.length;
+            const shape = SHAPES[shapeIdx];
+            let geomStr = `primitive: ${shape}`;
+            // Shape-specific tweaks for good appearance
+            switch (shape) {
+                case 'box':
+                    geomStr += '; width: 1; height: 1; depth: 1'; break;
+                case 'sphere':
+                    geomStr += '; radius: 0.6'; break;
+                case 'cylinder':
+                    geomStr += '; radius: 0.45; height: 1'; break;
+                case 'cone':
+                    geomStr += '; radiusBottom: 0.6; radiusTop: 0; height: 1.2'; break;
+                case 'torus':
+                    geomStr += '; radius: 0.5; radiusTubular: 0.15'; break;
+                case 'dodecahedron':
+                    geomStr += '; radius: 0.6'; break;
+                case 'octahedron':
+                    geomStr += '; radius: 0.6'; break;
+                case 'tetrahedron':
+                    geomStr += '; radius: 0.6'; break;
+            }
+            arObject.setAttribute('geometry', geomStr);
+            showToast('Shape → ' + shape.charAt(0).toUpperCase() + shape.slice(1));
+        }
+
+        /** Toggle continuous spin animation */
+        function toggleSpin() {
+            isSpinning = !isSpinning;
+            if (isSpinning) {
+                arObject.emit('startSpin');
+                showToast('Spin ON 💫');
+            } else {
+                arObject.emit('stopSpin');
+                showToast('Spin OFF');
+            }
+        }
+
+        /** Reset object to initial state */
+        function resetObject() {
+            colorIdx = 0;
+            shapeIdx = 0;
+            currentScale = 1;
+            isSpinning = false;
+
+            arObject.setAttribute('geometry', 'primitive: box; width: 1; height: 1; depth: 1');
+            arObject.setAttribute('material', 'color', COLORS[0]);
+            arObject.setAttribute('scale', '1 1 1');
+            arObject.setAttribute('rotation', '0 0 0');
+            arObject.emit('stopSpin');
+            showToast('Reset to default ↺');
+        }
+
+        /* ========== KEYBOARD SHORTCUTS (Desktop Debug) ========== */
+        document.addEventListener('keydown', (e) => {
+            switch (e.key.toLowerCase()) {
+                case 'c': changeColor();  break;
+                case '+': scaleUp();      break;
+                case '-': scaleDown();    break;
+                case 'r': rotateTap();    break;
+                case 's': changeShape();  break;
+                case 'a': toggleSpin();   break;
+                case 'x': resetObject();  break;
+            }
+        });
+
+        console.log('%c[WebAR Interactive Showcase] Loaded — Aniket Bag, GACRKL', 'color:#7c4dff; font-weight:bold; font-size:14px;');
+    </script>
+
+</body>
+</html>
